@@ -29,4 +29,16 @@ public interface IDayLogService
     /// Завершить рабочий день (зафиксировать время завершения)
     /// </summary>
     Task<GeneralInfoTimeDay> CompleteWorkDayAsync(GeneralInfoTimeDay? currentDayInfo, DateOnly date, CancellationToken ct);
+
+    /// <summary>
+    /// Получить накопленный баланс времени за все дни (в секундах).
+    /// При первой инициализации выполняет разовый backfill суммой по всем дням.
+    /// </summary>
+    Task<int> GetTotalBalanceAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Прибавить дельту к накопленному балансу за все дни.
+    /// Используется при завершении/пересчёте дня, чтобы не суммировать все дни заново.
+    /// </summary>
+    Task AddBalanceDeltaAsync(int deltaSeconds, CancellationToken ct);
 }

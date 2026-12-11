@@ -111,6 +111,22 @@ namespace TimeTracker.Data.Migrations
                     b.ToTable("tasks");
                 });
 
+            modelBuilder.Entity("TimeTracker.Models.TimeBalanceTotal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<int>("TotalBalanceSeconds")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("total_balance_seconds");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("time_balance_total");
+                });
+
             modelBuilder.Entity("TimeTracker.Models.SubTaskLog", b =>
                 {
                     b.HasOne("TimeTracker.Models.TaskModel", null)

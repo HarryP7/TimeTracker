@@ -15,3 +15,6 @@
 
 ### 3:
 > `Add-Migration AddTimeBalanceSecondsToGeneralInfoTimeDay`
+
+### 4:
+> `dotnet ef migrations add AddTimeBalanceTotal`

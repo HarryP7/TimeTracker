@@ -122,4 +122,67 @@ public class DayLogService(AppDbContext db) : IDayLogService
 
         return dayInfo;
     }
+
+    /// <summary>
+    /// Получить накопленный баланс времени за все дни (в секундах).
+    /// При первой инициализации выполняет разовый backfill суммой по всем дням.
+    /// </summary>
+    public async Task<int> GetTotalBalanceAsync(CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+
+        var total = await db.TimeBalanceTotals
+            .FirstOrDefaultAsync(t => t.Id == 1, ct);
+
+        if (total == null)
+        {
+            // Разовая инициализация: суммируем баланс по всем уже завершённым дням
+            var sum = await db.GeneralInfoTimeDays.SumAsync(d => (int?)d.TimeBalanceSeconds, ct) ?? 0;
+
+            total = new TimeBalanceTotal
+            {
+                Id = 1,
+                TotalBalanceSeconds = sum
+            };
+            db.TimeBalanceTotals.Add(total);
+            await db.SaveChangesAsync(ct);
+        }
+
+        return total.TotalBalanceSeconds;
+    }
+
+    /// <summary>
+    /// Прибавить дельту к накопленному балансу за все дни.
+    /// Используется при завершении/пересчёте дня, чтобы не суммировать все дни заново.
+    /// </summary>
+    public async Task AddBalanceDeltaAsync(int deltaSeconds, CancellationToken ct)
+    {
+        if (deltaSeconds == 0) return;
+
+        db.ChangeTracker.Clear();
+
+        var total = await db.TimeBalanceTotals
+            .FirstOrDefaultAsync(t => t.Id == 1, ct);
+
+        if (total == null)
+        {
+            // Если синглтон ещё не инициализирован — сначала делаем backfill,
+            // иначе дельта применится к нулю и потеряет уже накопленные дни.
+            var sum = await db.GeneralInfoTimeDays.SumAsync(d => (int?)d.TimeBalanceSeconds, ct) ?? 0;
+
+            total = new TimeBalanceTotal
+            {
+                Id = 1,
+                TotalBalanceSeconds = sum + deltaSeconds
+            };
+            db.TimeBalanceTotals.Add(total);
+        }
+        else
+        {
+            total.TotalBalanceSeconds += deltaSeconds;
+            db.Entry(total).State = EntityState.Modified;
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
 }

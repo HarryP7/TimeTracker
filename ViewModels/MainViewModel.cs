@@ -306,20 +306,29 @@ public class MainViewModel : INotifyPropertyChanged
             // Восстанавливаем время начала паузы из БД (если рабочий день не завершен)
             _pauseStartedAt = _currentDayInfo.WorkEndTime == null ? _currentDayInfo.PauseStartedAt : null;
 
-            // Баланс времени
-            TimeBalanceFormatted = TimeCalculationService.FormatSignedTime(_currentDayInfo.TimeBalanceSeconds);
         }
         else
         {
             StartTimeFormatted = "--:--:--";
             TotalPauseFormatted = "00:00:00";
-            TimeBalanceFormatted = "--:--:--";
             _pauseStartedAt = null;
         }
+
+        // Баланс времени — накопленный за все дни (читаем из синглтон-таблицы, O(1))
+        await LoadTotalBalanceAsync(ct);
 
         UpdateWorkEndState();
 
         RecalculateWorkDayPlan();
+    }
+
+    /// <summary>
+    /// Загружает и отображает накопленный баланс времени за все дни.
+    /// </summary>
+    private async Task LoadTotalBalanceAsync(CancellationToken ct)
+    {
+        var totalSeconds = await _dayLogService.GetTotalBalanceAsync(ct);
+        TimeBalanceFormatted = TimeCalculationService.FormatSignedTime(totalSeconds);
     }
 
     private void CancelAndReload()
@@ -505,13 +514,21 @@ public class MainViewModel : INotifyPropertyChanged
             _pauseStartedAt = null;
         }
 
+        // Сохраняем старый баланс дня, чтобы корректно пересчитать накопленный итог
+        // (при повторном завершении/пересчёте дня дельта будет равна изменению, а не полному значению)
+        var oldDayBalance = _currentDayInfo?.TimeBalanceSeconds ?? 0;
+
         _currentDayInfo = await _dayLogService.CompleteWorkDayAsync(_currentDayInfo, selectedDateUi, ct);
 
         // Расчет баланса времени: затраченное время - 8 часов
         // (не доработанное время вычитается, переработанное — прибавляется)
         var spentSeconds = Tasks.Sum(t => t.TotalDaySeconds);
-        _currentDayInfo.TimeBalanceSeconds = spentSeconds - 8 * 3600;
+        var newDayBalance = spentSeconds - 8 * 3600;
+        _currentDayInfo.TimeBalanceSeconds = newDayBalance;
         await _generalInfoTimeDayRepository.AddOrUpdateGeneralInfoAsync(_currentDayInfo, ct);
+
+        // Прибавляем дельту к накопленному балансу за все дни (O(1), без суммирования всех дней)
+        await _dayLogService.AddBalanceDeltaAsync(newDayBalance - oldDayBalance, ct);
 
         await LoadDayLogsAsync(ct);
     }
