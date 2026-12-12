@@ -8,13 +8,13 @@
     <UseWPF>true</UseWPF>
     <AssemblyVersion>0.5.7</AssemblyVersion>
     <FileVersion>0.5.7</FileVersion>
-    <ApplicationIcon>icon\iconsTime120.ico</ApplicationIcon>
+    <ApplicationIcon>media\icon\iconsTime120.ico</ApplicationIcon>
     <UserSecretsId>9b2b67e0-a099-4784-aaa3-880d12411dc0</UserSecretsId>
-    <PackageIcon>iconsTime120.png</PackageIcon>
+    <PackageIcon>media\icon\iconsTime120.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="icon\iconsTime120.ico" />
+    <Content Include="media\icon\iconsTime120.ico" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,7 +37,7 @@
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="icon\iconsTime120.png">
+    <None Update="media\icon\iconsTime120.png">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
