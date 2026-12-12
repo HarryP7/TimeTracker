@@ -103,6 +103,39 @@
             </Setter>
         </Style>
 
+        <!-- ============ Пункт меню настроек (шестеренка) ============ -->
+        <Style x:Key="SettingsMenuItem" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#E9EEF7"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#D8E0EF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- ============ ToggleButton для попапа времени ============ -->
         <Style x:Key="TimeToggleBtn" TargetType="ToggleButton">
             <Setter Property="Background" Value="Transparent"/>
@@ -305,12 +338,102 @@
                                   Foreground="{StaticResource TextPrimaryBrush}"/>
                     </WrapPanel>
 
-                    <Button Grid.Column="1" Content="✔  Завершение работы"
-                            Command="{Binding CompleteWorkCommand}"
-                            Style="{StaticResource PrimaryButton}"
-                            Background="{StaticResource SuccessBrush}"
-                            VerticalAlignment="Center"
-                            Visibility="{Binding IsCompleteButtonVisible, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="✔  Завершение работы"
+                                Command="{Binding CompleteWorkCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource SuccessBrush}"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding IsCompleteButtonVisible, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                        <!-- Шестеренка: выбор изменяемого поля дня -->
+                        <ToggleButton x:Name="SettingsBtn" Content="⚙" Margin="8,0,0,0"
+                                      Style="{StaticResource TimeToggleBtn}" FontSize="16"
+                                      IsChecked="{Binding IsSettingsMenuOpen, Mode=TwoWay}"
+                                      ToolTip="Изменить время начала / паузы / баланс"/>
+
+                        <!-- Меню выбора изменяемого поля -->
+                        <Popup IsOpen="{Binding IsSettingsMenuOpen, Mode=TwoWay}"
+                               StaysOpen="False" Placement="Bottom" AllowsTransparency="True"
+                               PlacementTarget="{Binding ElementName=SettingsBtn}"
+                               HorizontalOffset="-80">
+                            <Border Background="White" CornerRadius="10" Padding="10,8"
+                                    BorderBrush="{StaticResource BorderBrushLight}"
+                                    BorderThickness="1" Effect="{StaticResource PopupShadow}">
+                                <StackPanel Orientation="Vertical" MinWidth="190">
+                                    <TextBlock Text="Изменить поле:" FontSize="12" FontWeight="SemiBold"
+                                               Margin="4,0,0,6" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <Button Content="🕓  Время начала" Command="{Binding EditStartTimeCommand}"
+                                            Style="{StaticResource SettingsMenuItem}"/>
+                                    <Button Content="⏸  Паузы" Command="{Binding EditPauseCommand}"
+                                            Style="{StaticResource SettingsMenuItem}"/>
+                                    <Button Content="⚖  Баланс времени" Command="{Binding EditBalanceCommand}"
+                                            Style="{StaticResource SettingsMenuItem}"/>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+
+                        <!-- Модалка изменения времени (переиспользует поля корректировки времени) -->
+                        <Popup IsOpen="{Binding IsSettingPopupOpen, Mode=TwoWay}"
+                               StaysOpen="False" Placement="Bottom" AllowsTransparency="True"
+                               PlacementTarget="{Binding ElementName=SettingsBtn}"
+                               HorizontalOffset="-100">
+                            <Border Background="White" CornerRadius="10" Padding="14,12"
+                                    BorderBrush="{StaticResource BorderBrushLight}"
+                                    BorderThickness="1" Effect="{StaticResource PopupShadow}">
+                                <StackPanel Orientation="Vertical">
+                                    <TextBlock Text="{Binding SettingEditTitle}" FontSize="12"
+                                               FontWeight="SemiBold" Margin="0,0,0,8"
+                                               Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                                    <!-- Блок ввода и изменения времени -->
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <!-- Кнопка Минус -->
+                                        <Button Content="−"
+                                                Command="{Binding DecreaseTimeCommand}"
+                                                Style="{StaticResource ColorIconButton}"
+                                                Background="{StaticResource DangerBrush}"
+                                                Width="26" Height="26" Margin="0,0,6,0"
+                                                ToolTip="Уменьшить"/>
+
+                                        <!-- Часы -->
+                                        <TextBox Text="{Binding EditHours, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource ModernTextBox}"
+                                                 Width="36" TextAlignment="Center" Padding="2,5" MaxLength="2"/>
+                                        <TextBlock Text=":" FontWeight="Bold" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="2,0"/>
+
+                                        <!-- Минуты -->
+                                        <TextBox Text="{Binding EditMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource ModernTextBox}"
+                                                 Width="36" TextAlignment="Center" Padding="2,5" MaxLength="2"/>
+                                        <TextBlock Text=":" FontWeight="Bold" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="2,0"/>
+
+                                        <!-- Секунды -->
+                                        <TextBox Text="{Binding EditSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource ModernTextBox}"
+                                                 Width="36" TextAlignment="Center" Padding="2,5" MaxLength="2"/>
+
+                                        <!-- Кнопка Плюс -->
+                                        <Button Content="+"
+                                                Command="{Binding IncreaseTimeCommand}"
+                                                Style="{StaticResource ColorIconButton}"
+                                                Background="{StaticResource SuccessBrush}"
+                                                Width="26" Height="26" Margin="6,0,0,0"
+                                                ToolTip="Увеличить"/>
+                                    </StackPanel>
+
+                                    <!-- Кнопка Применить -->
+                                    <Button Content="{Binding ApplyEditTimeText}"
+                                            Command="{Binding ApplySettingTimeCommand}"
+                                            CommandParameter="{Binding SelectedEditField}"
+                                            Style="{StaticResource PrimaryButton}"
+                                            HorizontalAlignment="Stretch" Margin="0,10,0,0" Padding="5,7"/>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
                 </Grid>
 
                 <!-- Сводка дня: ключевые метрики в плитках (2 ряда) -->
@@ -582,7 +705,7 @@
                                                                             Style="{StaticResource ColorIconButton}"
                                                                             Background="{StaticResource DangerBrush}"
                                                                             Width="26" Height="26" Margin="0,0,6,0"
-                                                                            ToolTip="Уменьшить на 1 час"/>
+                                                                            ToolTip="Уменьшить"/>
 
                                                                     <!-- Часы -->
                                                                     <TextBox Text="{Binding DataContext.EditHours, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
@@ -609,7 +732,7 @@
                                                                             Style="{StaticResource ColorIconButton}"
                                                                             Background="{StaticResource SuccessBrush}"
                                                                             Width="26" Height="26" Margin="6,0,0,0"
-                                                                            ToolTip="Увеличить на 1 час"/>
+                                                                            ToolTip="Увеличить"/>
                                                                 </StackPanel>
 
                                                                 <!-- Кнопка Применить -->

@@ -39,6 +39,21 @@ public class MainViewModel : INotifyPropertyChanged
     private DateTime? _pauseStartedAt;
 
     /// <summary>
+    /// Флаг: сигнал «Обед» (4 часа) уже был показан за текущий день
+    /// </summary>
+    private bool _lunchAlertShown;
+
+    /// <summary>
+    /// Флаг: сигнал «Завершение работы» (8 часов) уже был показан за текущий день
+    /// </summary>
+    private bool _endAlertShown;
+
+    private bool _isSettingsMenuOpen;
+    private bool _isSettingPopupOpen;
+    private string _selectedEditField = string.Empty;
+    private string _settingEditTitle = string.Empty;
+
+    /// <summary>
     /// Токен отмены
     /// </summary>
     private CancellationTokenSource _cts = new();
@@ -176,6 +191,26 @@ public class MainViewModel : INotifyPropertyChanged
 
     public string ApplyEditTimeText => IsAdjustPositive ? "Прибавить" : "Вычесть";
 
+    /// <summary>
+    /// Открыто ли меню шестеренки (выбор изменяемого поля)
+    /// </summary>
+    public bool IsSettingsMenuOpen { get => _isSettingsMenuOpen; set { _isSettingsMenuOpen = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Открыта ли модалка изменения времени (переиспользуется для начала/пауз/баланса)
+    /// </summary>
+    public bool IsSettingPopupOpen { get => _isSettingPopupOpen; set { _isSettingPopupOpen = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Ключ выбранного для изменения поля: start / pause / balance
+    /// </summary>
+    public string SelectedEditField { get => _selectedEditField; set { _selectedEditField = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Заголовок модалки изменения времени
+    /// </summary>
+    public string SettingEditTitle { get => _settingEditTitle; set { _settingEditTitle = value; OnPropertyChanged(); } }
+
     private int _editHours;
     private int _editMinutes;
     private int _editSeconds;
@@ -204,6 +239,13 @@ public class MainViewModel : INotifyPropertyChanged
     // Команды для редактирования названий
     public ICommand EditSubTaskNameCommand { get; }
     public ICommand EditTaskNameCommand { get; }
+
+    // Команды настроек дня (шестеренка): время начала / паузы / баланс
+    public ICommand OpenSettingsMenuCommand { get; }
+    public ICommand EditStartTimeCommand { get; }
+    public ICommand EditPauseCommand { get; }
+    public ICommand EditBalanceCommand { get; }
+    public ICommand ApplySettingTimeCommand { get; }
 
     public MainViewModel(
         ITaskRepository taskRepository,
@@ -235,12 +277,141 @@ public class MainViewModel : INotifyPropertyChanged
         ApplyTimeAdjustmentCommand = new RelayCommand<SubTaskLog>(async subTask => await ApplyTimeAdjustmentAsync(subTask, _cts.Token));
 
         CompleteWorkCommand = new RelayCommand<object>(async _ => await CompleteWorkDayAsync(_cts.Token));
+
+        OpenSettingsMenuCommand = new RelayCommand<object>(_ => IsSettingsMenuOpen = !IsSettingsMenuOpen);
+        EditStartTimeCommand = new RelayCommand<object>(_ => OpenFieldEditor("start", "Изменение времени начала"));
+        EditPauseCommand = new RelayCommand<object>(_ => OpenFieldEditor("pause", "Изменение времени пауз"));
+        EditBalanceCommand = new RelayCommand<object>(_ => OpenFieldEditor("balance", "Изменение баланса времени"));
+        ApplySettingTimeCommand = new RelayCommand<string>(async field => await ApplySettingTimeAsync(field, _cts.Token));
     }
 
     public async Task Initialize()
     {
         SetupGlobalTimer();
         await LoadTasksAndLogsAsync(_cts.Token);
+    }
+
+    /// <summary>
+    /// Чистое время работы с начала дня (без пауз), сек
+    /// </summary>
+    private int GetNetWorkSeconds()
+    {
+        if (_currentDayInfo?.WorkStartTime == null) return 0;
+
+        var elapsed = (int)(DateTime.UtcNow - _currentDayInfo.WorkStartTime.Value).TotalSeconds;
+
+        var pauses = _currentDayInfo.TotalPauseSeconds;
+
+        // Если пауза идет прямо сейчас — учитываем её длительность
+        if (_pauseStartedAt != null)
+            pauses += (int)(DateTime.UtcNow - _pauseStartedAt.Value).TotalSeconds;
+
+        return Math.Max(0, elapsed - pauses);
+    }
+
+    /// <summary>
+    /// Проверка порогов 4 и 8 часов: звуковой сигнал + уведомление (по одному разу за день)
+    /// </summary>
+    private void CheckWorkTimeSignals()
+    {
+        if (_currentDayInfo?.WorkStartTime == null || IsWorkCompleted) return;
+
+        var net = GetNetWorkSeconds();
+
+        if (!_lunchAlertShown && net >= 4 * 3600)
+        {
+            _lunchAlertShown = true;
+            PlayAlert("Прошло 4 часа рабочего времени — время на обед!");
+        }
+
+        if (!_endAlertShown && net >= 8 * 3600)
+        {
+            _endAlertShown = true;
+            PlayAlert("Прошло 8 часов — рабочий день можно завершать!");
+        }
+    }
+
+    /// <summary>
+    /// Воспроизведение звукового сигнала и уведомления
+    /// </summary>
+    private void PlayAlert(string message)
+    {
+        System.Media.SystemSounds.Exclamation.Play();
+        System.Media.SystemSounds.Hand.Play();
+        MessageBox.Show(message, "Time Tracker", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>
+    /// Открытие модалки изменения выбранного поля (переиспользует попап корректировки времени)
+    /// </summary>
+    private void OpenFieldEditor(string field, string title)
+    {
+        SelectedEditField = field;
+        SettingEditTitle = title;
+
+        // Сбрасываем поля формы в нейтральное состояние
+        EditHours = 0;
+        EditMinutes = 0;
+        EditSeconds = 0;
+        _isAdjustPositive = true;
+        OnPropertyChanged(nameof(IsAdjustPositive));
+        OnPropertyChanged(nameof(ApplyEditTimeText));
+
+        IsSettingsMenuOpen = false;
+        IsSettingPopupOpen = true;
+    }
+
+    /// <summary>
+    /// Применение корректировки к выбранному полю: время начала / паузы / баланс
+    /// </summary>
+    private async Task ApplySettingTimeAsync(string? field, CancellationToken ct)
+    {
+        int delta = EditHours * 3600 + EditMinutes * 60 + EditSeconds;
+        if (delta == 0)
+        {
+            IsSettingPopupOpen = false;
+            return;
+        }
+
+        if (!IsAdjustPositive) delta = -delta;
+
+        switch (field)
+        {
+            case "start":
+                if (_currentDayInfo?.WorkStartTime == null)
+                {
+                    MessageBox.Show("Время начала работы ещё не зафиксировано.", "Изменение времени начала");
+                    return;
+                }
+                _currentDayInfo.WorkStartTime = _currentDayInfo.WorkStartTime.Value.AddSeconds(delta);
+                await _generalInfoTimeDayRepository.AddOrUpdateGeneralInfoAsync(_currentDayInfo, ct);
+                break;
+
+            case "pause":
+                if (_currentDayInfo == null)
+                {
+                    MessageBox.Show("Информация по этому дню ещё не создана.", "Изменение пауз");
+                    return;
+                }
+                _currentDayInfo.TotalPauseSeconds = Math.Max(0, _currentDayInfo.TotalPauseSeconds + delta);
+                await _generalInfoTimeDayRepository.AddOrUpdateGeneralInfoAsync(_currentDayInfo, ct);
+                break;
+
+            case "balance":
+                await _dayLogService.AddBalanceDeltaAsync(delta, ct);
+                break;
+
+            default:
+                return;
+        }
+
+        // Сбрасываем поля формы и закрываем модалку
+        EditHours = 0;
+        EditMinutes = 0;
+        EditSeconds = 0;
+        IsSettingPopupOpen = false;
+
+        await LoadDayLogsAsync(ct);
     }
 
     /// <summary>
@@ -252,6 +423,9 @@ public class MainViewModel : INotifyPropertyChanged
         _globalTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _globalTimer.Tick += async (s, e) =>
         {
+            // Проверка звуковых сигналов (обед 4ч / завершение 8ч) на каждом тике
+            CheckWorkTimeSignals();
+
             if (_activeSubTask != null)
             {
                 _activeSubTask.SecondsSpent++;
@@ -306,12 +480,18 @@ public class MainViewModel : INotifyPropertyChanged
             // Восстанавливаем время начала паузы из БД (если рабочий день не завершен)
             _pauseStartedAt = _currentDayInfo.WorkEndTime == null ? _currentDayInfo.PauseStartedAt : null;
 
+            // Если порог уже пройден — не воспроизводим сигнал заново после перезапуска
+            var net = GetNetWorkSeconds();
+            _lunchAlertShown = net >= 4 * 3600;
+            _endAlertShown = net >= 8 * 3600;
         }
         else
         {
             StartTimeFormatted = "--:--:--";
             TotalPauseFormatted = "00:00:00";
             _pauseStartedAt = null;
+            _lunchAlertShown = false;
+            _endAlertShown = false;
         }
 
         // Баланс времени — накопленный за все дни (читаем из синглтон-таблицы, O(1))
@@ -665,6 +845,8 @@ public class MainViewModel : INotifyPropertyChanged
     {
         //if (subTask == null) return;
         _isAdjustPositive = true;
+        OnPropertyChanged(nameof(IsAdjustPositive));
+        OnPropertyChanged(nameof(ApplyEditTimeText));
         // Загружаем текущее время в поля ввода
         //var ts = TimeSpan.FromSeconds(subTask.SecondsSpent);
         //EditHours = ts.Hours;
@@ -680,6 +862,8 @@ public class MainViewModel : INotifyPropertyChanged
     {
         //if (subTask == null) return;
         _isAdjustPositive = false;
+        OnPropertyChanged(nameof(IsAdjustPositive));
+        OnPropertyChanged(nameof(ApplyEditTimeText));
         // Загружаем текущее время в поля ввода
         //var ts = TimeSpan.FromSeconds(subTask.SecondsSpent);
         //EditHours = ts.Hours;
