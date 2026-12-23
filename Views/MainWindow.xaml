@@ -369,6 +369,8 @@
                                             Style="{StaticResource SettingsMenuItem}"/>
                                     <Button Content="⚖  Баланс времени" Command="{Binding EditBalanceCommand}"
                                             Style="{StaticResource SettingsMenuItem}"/>
+                                    <Button Content="🎵  Мелодии сигналов" Command="{Binding OpenSoundSettingsCommand}"
+                                            Style="{StaticResource SettingsMenuItem}"/>
                                 </StackPanel>
                             </Border>
                         </Popup>
@@ -755,6 +757,120 @@
                 </DataGrid.RowDetailsTemplate>
             </DataGrid>
         </Border>
+
+        <!-- ================= Модалка выбора мелодий сигналов ================= -->
+        <Grid Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="90"
+              Background="#66000000"
+              Visibility="{Binding IsSoundSettingsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="White" CornerRadius="14" Padding="26,22"
+                    Width="520" MaxWidth="560"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="1"
+                    Effect="{StaticResource PopupShadow}">
+                <StackPanel>
+                    <TextBlock Text="🎵  Мелодии сигналов" FontSize="16" FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <TextBlock Text="Выберите файлы на компьютере. Если не выбраны — используются встроенные по умолчанию."
+                               FontSize="12" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,16"/>
+
+                    <!-- Мелодия обеда -->
+                    <TextBlock Text="Сигнал «Обед»" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding LunchSoundPathDisplay}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                        <Button Content="Выбрать…" Command="{Binding BrowseLunchSoundCommand}"
+                                Style="{StaticResource PrimaryButton}" Padding="14,7"/>
+                        <Button Content="По умолчанию" Command="{Binding ResetLunchSoundCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource TextSecondaryBrush}"
+                                Margin="8,0,0,0" Padding="14,7"/>
+                    </StackPanel>
+
+                    <!-- Мелодия завершения работы -->
+                    <TextBlock Text="Сигнал «Завершение работы»" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                    <TextBlock Text="{Binding EndWorkSoundPathDisplay}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,20">
+                        <Button Content="Выбрать…" Command="{Binding BrowseEndWorkSoundCommand}"
+                                Style="{StaticResource PrimaryButton}" Padding="14,7"/>
+                        <Button Content="По умолчанию" Command="{Binding ResetEndWorkSoundCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource TextSecondaryBrush}"
+                                Margin="8,0,0,0" Padding="14,7"/>
+                    </StackPanel>
+
+                    <Button Content="Закрыть" Command="{Binding CloseSoundSettingsCommand}"
+                            Style="{StaticResource PrimaryButton}"
+                            HorizontalAlignment="Right" Padding="18,8"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ================= Модалка звукового сигнала (неблокирующая) ================= -->
+        <Grid Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="100"
+              Background="#66000000"
+              Visibility="{Binding IsAlertPopupOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="White" CornerRadius="14" Padding="26,22"
+                    Width="420" MaxWidth="460"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="1"
+                    Effect="{StaticResource PopupShadow}">
+                <StackPanel>
+                    <TextBlock Text="⏰  Time Tracker" FontSize="16" FontWeight="Bold"
+                               Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,10"/>
+                    <TextBlock Text="{Binding AlertMessage}" FontSize="15" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,20"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="⏸  Отложить на 5 минут"
+                                Command="{Binding AlertSnoozeCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource WarningBrush}"
+                                Margin="0,0,10,0" Padding="16,9"/>
+                        <Button Content="✔  Завершить"
+                                Command="{Binding AlertDismissCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource SuccessBrush}"
+                                Padding="16,9"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ================= Неблокирующая модалка сообщения/подтверждения ================= -->
+        <Grid Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="110"
+              Background="#66000000"
+              Visibility="{Binding IsMessagePopupOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="White" CornerRadius="14" Padding="26,22"
+                    Width="420" MaxWidth="460"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="1"
+                    Effect="{StaticResource PopupShadow}">
+                <StackPanel>
+                    <TextBlock Text="{Binding MessagePopupTitle}" FontSize="16" FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10"/>
+                    <TextBlock Text="{Binding MessagePopupText}" FontSize="14" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,20"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Отмена"
+                                Command="{Binding MessagePopupCancelCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource TextSecondaryBrush}"
+                                Margin="0,0,10,0" Padding="16,9"
+                                Visibility="{Binding MessagePopupShowCancel, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <Button Content="ОК"
+                                Command="{Binding MessagePopupOkCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                Background="{StaticResource PrimaryBrush}"
+                                Padding="16,9"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 
 </Window>

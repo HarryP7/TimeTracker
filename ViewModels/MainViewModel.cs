@@ -1,9 +1,12 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.Win32;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TimeTracker.Data.Interfaces;
 using TimeTracker.Models;
@@ -17,11 +20,44 @@ public class MainViewModel : INotifyPropertyChanged
     private readonly ITaskRepository _taskRepository;
     private readonly ISubTaskRepository _subTaskRepository;
     private readonly IGeneralInfoTimeDayRepository _generalInfoTimeDayRepository;
-    
+    private readonly IAppSettingsRepository _appSettingsRepository;
+
     // Сервисы
     private readonly IDayLogService _dayLogService;
     private readonly TaskManagementService _taskManagementService;
     private readonly TimeCalculationService _timeCalcService;
+
+    /// <summary>
+    /// Проигрыватель звуковых сигналов (mp3). Не блокирует UI/глобальный таймер.
+    /// </summary>
+    private MediaPlayer? _mediaPlayer;
+
+    /// <summary>
+    /// Таймер отложенного сигнала («Отложить на 5 минут»)
+    /// </summary>
+    private DispatcherTimer? _snoozeTimer;
+
+    /// <summary>
+    /// Тип последнего сигнала для корректного повтора при откладывании
+    /// </summary>
+    private string _pendingAlertType = string.Empty;
+
+    /// <summary>
+    /// Глобальные настройки (пути к мелодиям)
+    /// </summary>
+    private AppSettings _appSettings = new();
+
+    /// <summary>
+    /// Путь к мелодии «Обед» по умолчанию (в выходной папке приложения)
+    /// </summary>
+    private static readonly string DefaultLunchSoundPath =
+        Path.Combine(AppContext.BaseDirectory, "media", "music", "lunch.mp3");
+
+    /// <summary>
+    /// Путь к мелодии «Завершение работы» по умолчанию (в выходной папке приложения)
+    /// </summary>
+    private static readonly string DefaultEndWorkSoundPath =
+        Path.Combine(AppContext.BaseDirectory, "media", "music", "endWorkingDay.mp3");
 
     /// <summary>
     /// Глобальный таймер учета времени работы
@@ -65,6 +101,12 @@ public class MainViewModel : INotifyPropertyChanged
     /// Формат общего затраченного времени работы
     /// </summary>
     private string _totalTimeFormatted = "00:00:00";
+
+    /// <summary>
+    /// Сумма секунд «Всего за день» — то же значение, из которого формируется TotalTimeFormatted.
+    /// Используется для расчёта порогов сигналов (обед/завершение), чтобы сигнал не опережал экран.
+    /// </summary>
+    private int _totalWorkSeconds;
 
     /// <summary>
     /// Формат времени начала работы
@@ -219,6 +261,72 @@ public class MainViewModel : INotifyPropertyChanged
     public int EditMinutes { get => _editMinutes; set { _editMinutes = value; OnPropertyChanged(); } }
     public int EditSeconds { get => _editSeconds; set { _editSeconds = value; OnPropertyChanged(); } }
 
+    /* -------------- Модалка звукового сигнала (неблокирующая) -------------- */
+
+    private bool _isAlertPopupOpen;
+    private string _alertMessage = string.Empty;
+
+    /// <summary>
+    /// Открыта ли модалка звукового сигнала (обед / завершение работы).
+    /// Не блокирует глобальный таймер (в отличие от MessageBox.Show).
+    /// </summary>
+    public bool IsAlertPopupOpen { get => _isAlertPopupOpen; set { _isAlertPopupOpen = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Текст сообщения в модалке звукового сигнала
+    /// </summary>
+    public string AlertMessage { get => _alertMessage; set { _alertMessage = value; OnPropertyChanged(); } }
+
+    /* -------------- Неблокирующая модалка сообщений/подтверждений -------------- */
+
+    private bool _isMessagePopupOpen;
+    private string _messagePopupTitle = string.Empty;
+    private string _messagePopupText = string.Empty;
+    private bool _messagePopupShowCancel;
+    private Action<bool>? _messagePopupCallback;
+
+    /// <summary>
+    /// Открыта ли неблокирующая модалка сообщения/подтверждения
+    /// </summary>
+    public bool IsMessagePopupOpen { get => _isMessagePopupOpen; set { _isMessagePopupOpen = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Заголовок модалки сообщения
+    /// </summary>
+    public string MessagePopupTitle { get => _messagePopupTitle; set { _messagePopupTitle = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Текст модалки сообщения
+    /// </summary>
+    public string MessagePopupText { get => _messagePopupText; set { _messagePopupText = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Показывать ли кнопку «Отмена» (для подтверждений Yes/No)
+    /// </summary>
+    public bool MessagePopupShowCancel { get => _messagePopupShowCancel; set { _messagePopupShowCancel = value; OnPropertyChanged(); } }
+
+    /* -------------- Настройки мелодий сигналов (шестеренка) -------------- */
+
+    private bool _isSoundSettingsOpen;
+
+    /// <summary>
+    /// Открыта ли модалка выбора мелодий сигналов
+    /// </summary>
+    public bool IsSoundSettingsOpen { get => _isSoundSettingsOpen; set { _isSoundSettingsOpen = value; OnPropertyChanged(); } }
+
+    private string _lunchSoundPathDisplay = string.Empty;
+    private string _endWorkSoundPathDisplay = string.Empty;
+
+    /// <summary>
+    /// Отображаемый путь к мелодии «Обед»
+    /// </summary>
+    public string LunchSoundPathDisplay { get => _lunchSoundPathDisplay; set { _lunchSoundPathDisplay = value; OnPropertyChanged(); } }
+
+    /// <summary>
+    /// Отображаемый путь к мелодии «Завершение работы»
+    /// </summary>
+    public string EndWorkSoundPathDisplay { get => _endWorkSoundPathDisplay; set { _endWorkSoundPathDisplay = value; OnPropertyChanged(); } }
+
     public ICommand AddCommand { get; }
     public ICommand ToggleTimerCommand { get; }
     public ICommand AddSubTaskCommand { get; }
@@ -247,10 +355,27 @@ public class MainViewModel : INotifyPropertyChanged
     public ICommand EditBalanceCommand { get; }
     public ICommand ApplySettingTimeCommand { get; }
 
+    // Команды модалки звукового сигнала
+    public ICommand AlertDismissCommand { get; }
+    public ICommand AlertSnoozeCommand { get; }
+
+    // Команды неблокирующей модалки сообщений
+    public ICommand MessagePopupOkCommand { get; }
+    public ICommand MessagePopupCancelCommand { get; }
+
+    // Команды выбора мелодий сигналов (шестеренка)
+    public ICommand OpenSoundSettingsCommand { get; }
+    public ICommand CloseSoundSettingsCommand { get; }
+    public ICommand BrowseLunchSoundCommand { get; }
+    public ICommand BrowseEndWorkSoundCommand { get; }
+    public ICommand ResetLunchSoundCommand { get; }
+    public ICommand ResetEndWorkSoundCommand { get; }
+
     public MainViewModel(
         ITaskRepository taskRepository,
         ISubTaskRepository subTaskRepository,
         IGeneralInfoTimeDayRepository generalInfoTimeDayRepository,
+        IAppSettingsRepository appSettingsRepository,
         IDayLogService dayLogService,
         TaskManagementService taskManagementService,
         TimeCalculationService timeCalculationService)
@@ -258,9 +383,12 @@ public class MainViewModel : INotifyPropertyChanged
         _taskRepository = taskRepository;
         _subTaskRepository = subTaskRepository;
         _generalInfoTimeDayRepository = generalInfoTimeDayRepository;
+        _appSettingsRepository = appSettingsRepository;
         _dayLogService = dayLogService;
         _taskManagementService = taskManagementService;
         _timeCalcService = timeCalculationService;
+
+        _mediaPlayer = new MediaPlayer();
 
         AddCommand = new RelayCommand<object>(async _ => await AddTaskAsync(_cts.Token));
         ToggleTimerCommand = new RelayCommand<SubTaskLog>(async (subTask) => await ToggleTimerAsync(subTask, _cts.Token));
@@ -283,11 +411,25 @@ public class MainViewModel : INotifyPropertyChanged
         EditPauseCommand = new RelayCommand<object>(_ => OpenFieldEditor("pause", "Изменение времени пауз"));
         EditBalanceCommand = new RelayCommand<object>(_ => OpenFieldEditor("balance", "Изменение баланса времени"));
         ApplySettingTimeCommand = new RelayCommand<string>(async field => await ApplySettingTimeAsync(field, _cts.Token));
+
+        AlertDismissCommand = new RelayCommand<object>(_ => DismissAlert());
+        AlertSnoozeCommand = new RelayCommand<object>(_ => SnoozeAlert());
+
+        MessagePopupOkCommand = new RelayCommand<object>(_ => ResolveMessagePopup(true));
+        MessagePopupCancelCommand = new RelayCommand<object>(_ => ResolveMessagePopup(false));
+
+        OpenSoundSettingsCommand = new RelayCommand<object>(_ => { IsSettingsMenuOpen = false; IsSoundSettingsOpen = true; });
+        CloseSoundSettingsCommand = new RelayCommand<object>(_ => IsSoundSettingsOpen = false);
+        BrowseLunchSoundCommand = new RelayCommand<object>(async _ => await BrowseSoundAsync(true));
+        BrowseEndWorkSoundCommand = new RelayCommand<object>(async _ => await BrowseSoundAsync(false));
+        ResetLunchSoundCommand = new RelayCommand<object>(async _ => await ResetSoundAsync(true));
+        ResetEndWorkSoundCommand = new RelayCommand<object>(async _ => await ResetSoundAsync(false));
     }
 
     public async Task Initialize()
     {
         SetupGlobalTimer();
+        await LoadAppSettingsAsync(_cts.Token);
         await LoadTasksAndLogsAsync(_cts.Token);
     }
 
@@ -310,35 +452,202 @@ public class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Проверка порогов 4 и 8 часов: звуковой сигнал + уведомление (по одному разу за день)
+    /// Проверка порогов 4 и 8 часов: звуковой сигнал + уведомление (по одному разу за день).
+    /// Время берётся из суммы секунд «Всего за день» (то же значение, что в TotalTimeFormatted),
+    /// чтобы сигнал не срабатывал раньше, чем на экране появится 4:00:00 / 8:00:00.
     /// </summary>
     private void CheckWorkTimeSignals()
     {
         if (_currentDayInfo?.WorkStartTime == null || IsWorkCompleted) return;
 
-        var net = GetNetWorkSeconds();
+        // Пока открыта модалка сигнала — не перекрываем её новым сигналом
+        if (IsAlertPopupOpen) return;
+
+        var net = _totalWorkSeconds;
 
         if (!_lunchAlertShown && net >= 4 * 3600)
         {
             _lunchAlertShown = true;
-            PlayAlert("Прошло 4 часа рабочего времени — время на обед!");
+            _pendingAlertType = "lunch";
+            PlayAlert("lunch", "Прошло 4 часа рабочего времени — время на обед!");
         }
 
         if (!_endAlertShown && net >= 8 * 3600)
         {
             _endAlertShown = true;
-            PlayAlert("Прошло 8 часов — рабочий день можно завершать!");
+            _pendingAlertType = "end";
+            PlayAlert("end", "Прошло 8 часов — рабочий день можно завершать!");
         }
     }
 
     /// <summary>
-    /// Воспроизведение звукового сигнала и уведомления
+    /// Воспроизведение звукового сигнала (mp3) и показ неблокирующей модалки.
+    /// В отличие от MessageBox.Show не останавливает глобальный таймер.
     /// </summary>
-    private void PlayAlert(string message)
+    private void PlayAlert(string type, string message)
     {
-        System.Media.SystemSounds.Exclamation.Play();
-        System.Media.SystemSounds.Hand.Play();
-        MessageBox.Show(message, "Time Tracker", MessageBoxButton.OK, MessageBoxImage.Information);
+        PlayAlertSound(type);
+
+        AlertMessage = message;
+        IsAlertPopupOpen = true;
+    }
+
+    /// <summary>
+    /// Проигрывание mp3-мелодии сигнала (обед / завершение работы).
+    /// </summary>
+    private void PlayAlertSound(string type)
+    {
+        if (_mediaPlayer == null) return;
+
+        var path = type == "lunch" ? GetLunchSoundPath() : GetEndWorkSoundPath();
+
+        try
+        {
+            if (File.Exists(path))
+            {
+                _mediaPlayer.Stop();
+                _mediaPlayer.Open(new Uri(path, UriKind.Absolute));
+                _mediaPlayer.Play();
+            }
+            else
+            {
+                // Файл недоступен — fallback на системный звук
+                System.Media.SystemSounds.Exclamation.Play();
+            }
+        }
+        catch
+        {
+            System.Media.SystemSounds.Exclamation.Play();
+        }
+    }
+
+    /// <summary>
+    /// Остановить проигрывание сигнала и закрыть модалку («Завершить»).
+    /// </summary>
+    private void DismissAlert()
+    {
+        _mediaPlayer?.Stop();
+        IsAlertPopupOpen = false;
+    }
+
+    /// <summary>
+    /// Отложить сигнал на 5 минут: остановить звук, закрыть модалку, перезапустить через 5 минут.
+    /// </summary>
+    private void SnoozeAlert()
+    {
+        _mediaPlayer?.Stop();
+        IsAlertPopupOpen = false;
+
+        var type = _pendingAlertType;
+
+        _snoozeTimer?.Stop();
+        _snoozeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        _snoozeTimer.Tick += (s, e) =>
+        {
+            _snoozeTimer?.Stop();
+            // Повторяем сигнал независимо от порога (пользователь явно отложил)
+            PlayAlert(type, type == "lunch"
+                ? "Прошло 4 часа рабочего времени — время на обед!"
+                : "Прошло 8 часов — рабочий день можно завершать!");
+        };
+        _snoozeTimer.Start();
+    }
+
+    /// <summary>
+    /// Показать неблокирующую модалку сообщения (замена MessageBox.Show во время работы таймера).
+    /// </summary>
+    private void ShowMessagePopup(string title, string text, bool showCancel, Action<bool>? callback)
+    {
+        MessagePopupTitle = title;
+        MessagePopupText = text;
+        MessagePopupShowCancel = showCancel;
+        _messagePopupCallback = callback;
+        IsMessagePopupOpen = true;
+    }
+
+    /// <summary>
+    /// Закрыть модалку сообщения и вызвать колбэк с результатом.
+    /// </summary>
+    private void ResolveMessagePopup(bool result)
+    {
+        IsMessagePopupOpen = false;
+        var callback = _messagePopupCallback;
+        _messagePopupCallback = null;
+        callback?.Invoke(result);
+    }
+
+    /// <summary>
+    /// Актуальный путь к мелодии «Обед» (из настроек либо встроенная по умолчанию).
+    /// </summary>
+    private string GetLunchSoundPath() =>
+        string.IsNullOrWhiteSpace(_appSettings.LunchSoundPath) ? DefaultLunchSoundPath : _appSettings.LunchSoundPath;
+
+    /// <summary>
+    /// Актуальный путь к мелодии «Завершение работы» (из настроек либо встроенная по умолчанию).
+    /// </summary>
+    private string GetEndWorkSoundPath() =>
+        string.IsNullOrWhiteSpace(_appSettings.EndWorkSoundPath) ? DefaultEndWorkSoundPath : _appSettings.EndWorkSoundPath;
+
+    /// <summary>
+    /// Загрузка глобальных настроек (путей к мелодиям) и отражение их в UI.
+    /// </summary>
+    private async Task LoadAppSettingsAsync(CancellationToken ct)
+    {
+        _appSettings = await _appSettingsRepository.GetOrCreateAsync(ct);
+        UpdateSoundDisplay();
+    }
+
+    /// <summary>
+    /// Обновляет отображаемые пути к мелодиям в UI.
+    /// </summary>
+    private void UpdateSoundDisplay()
+    {
+        LunchSoundPathDisplay = FormatSoundDisplay(_appSettings.LunchSoundPath, DefaultLunchSoundPath);
+        EndWorkSoundPathDisplay = FormatSoundDisplay(_appSettings.EndWorkSoundPath, DefaultEndWorkSoundPath);
+    }
+
+    /// <summary>
+    /// Формирует человекочитаемое отображение пути к мелодии.
+    /// </summary>
+    private static string FormatSoundDisplay(string? configured, string defaultPath)
+    {
+        if (string.IsNullOrWhiteSpace(configured))
+            return $"(по умолчанию) {Path.GetFileName(defaultPath)}";
+
+        return Path.GetFileName(configured);
+    }
+
+    /// <summary>
+    /// Выбор мелодии на компьютере через диалог и сохранение в БД.
+    /// </summary>
+    /// <param name="isLunch">true — мелодия обеда, false — мелодия завершения работы</param>
+    private async Task BrowseSoundAsync(bool isLunch)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = isLunch ? "Выберите мелодию сигнала «Обед»" : "Выберите мелодию сигнала «Завершение работы»",
+            Filter = "Аудиофайлы (*.mp3;*.wav;*.wma)|*.mp3;*.wav;*.wma|Все файлы (*.*)|*.*"
+        };
+
+        if (dialog.ShowDialog() != true) return;
+
+        if (isLunch) _appSettings.LunchSoundPath = dialog.FileName;
+        else _appSettings.EndWorkSoundPath = dialog.FileName;
+
+        await _appSettingsRepository.SaveAsync(_appSettings, _cts.Token);
+        UpdateSoundDisplay();
+    }
+
+    /// <summary>
+    /// Сброс мелодии к встроенной по умолчанию и сохранение в БД.
+    /// </summary>
+    private async Task ResetSoundAsync(bool isLunch)
+    {
+        if (isLunch) _appSettings.LunchSoundPath = null;
+        else _appSettings.EndWorkSoundPath = null;
+
+        await _appSettingsRepository.SaveAsync(_appSettings, _cts.Token);
+        UpdateSoundDisplay();
     }
 
     /// <summary>
@@ -380,7 +689,7 @@ public class MainViewModel : INotifyPropertyChanged
             case "start":
                 if (_currentDayInfo?.WorkStartTime == null)
                 {
-                    MessageBox.Show("Время начала работы ещё не зафиксировано.", "Изменение времени начала");
+                    ShowMessagePopup("Изменение времени начала", "Время начала работы ещё не зафиксировано.", false, null);
                     return;
                 }
                 _currentDayInfo.WorkStartTime = _currentDayInfo.WorkStartTime.Value.AddSeconds(delta);
@@ -390,7 +699,7 @@ public class MainViewModel : INotifyPropertyChanged
             case "pause":
                 if (_currentDayInfo == null)
                 {
-                    MessageBox.Show("Информация по этому дню ещё не создана.", "Изменение пауз");
+                    ShowMessagePopup("Изменение пауз", "Информация по этому дню ещё не создана.", false, null);
                     return;
                 }
                 _currentDayInfo.TotalPauseSeconds = Math.Max(0, _currentDayInfo.TotalPauseSeconds + delta);
@@ -480,8 +789,9 @@ public class MainViewModel : INotifyPropertyChanged
             // Восстанавливаем время начала паузы из БД (если рабочий день не завершен)
             _pauseStartedAt = _currentDayInfo.WorkEndTime == null ? _currentDayInfo.PauseStartedAt : null;
 
-            // Если порог уже пройден — не воспроизводим сигнал заново после перезапуска
-            var net = GetNetWorkSeconds();
+            // Если порог уже пройден — не воспроизводим сигнал заново после перезапуска.
+            // Порог сверяем со значением «Всего за день» (_totalWorkSeconds), как и при живом расчёте.
+            var net = _totalWorkSeconds;
             _lunchAlertShown = net >= 4 * 3600;
             _endAlertShown = net >= 8 * 3600;
         }
@@ -749,7 +1059,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         if (!int.TryParse(AdjustHours, out int h) || !int.TryParse(AdjustMinutes, out int m) || !int.TryParse(AdjustSeconds, out int s))
         {
-            MessageBox.Show("Введите корректные числовые значения!");
+            ShowMessagePopup("Корректировка времени", "Введите корректные числовые значения!", false, null);
             return;
         }
 
@@ -768,7 +1078,7 @@ public class MainViewModel : INotifyPropertyChanged
         AdjustHours = "0";
         AdjustMinutes = "0";
         AdjustSeconds = "0";
-        MessageBox.Show("Время успешно скорректировано!");
+        ShowMessagePopup("Корректировка времени", "Время успешно скорректировано!", false, null);
 
         RecalculateWorkDayPlan();
     }
@@ -781,18 +1091,23 @@ public class MainViewModel : INotifyPropertyChanged
     {
         if (task == null) return;
 
-        var result = MessageBox.Show($"Вы уверены, что хотите удалить задачу '{task.Name}' и всю историю её подзадач?",
+        // Неблокирующее подтверждение (не останавливает глобальный таймер)
+        ShowMessagePopup(
             "Удаление задачи",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            $"Вы уверены, что хотите удалить задачу '{task.Name}' и всю историю её подзадач?",
+            true,
+            async confirmed =>
+            {
+                if (!confirmed) return;
 
-        if (result != MessageBoxResult.Yes) return;
+                await _taskRepository.DeleteTaskCascadingAsync(task.Id, ct);
 
-        await _taskRepository.DeleteTaskCascadingAsync(task.Id, ct);
+                Tasks.Remove(task);
+                CalculateTotalTime();
+                RecalculateWorkDayPlan();
+            });
 
-        Tasks.Remove(task);
-        CalculateTotalTime();
-        RecalculateWorkDayPlan();
+        await Task.CompletedTask;
     }
 
     /// <summary>
@@ -803,23 +1118,28 @@ public class MainViewModel : INotifyPropertyChanged
     {
         if (subTask == null) return;
 
-        var result = MessageBox.Show($"Удалить подзадачу '{subTask.DisplayName}'?",
+        // Неблокирующее подтверждение (не останавливает глобальный таймер)
+        ShowMessagePopup(
             "Удаление подзадачи",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+            $"Удалить подзадачу '{subTask.DisplayName}'?",
+            true,
+            async confirmed =>
+            {
+                if (!confirmed) return;
 
-        if (result != MessageBoxResult.Yes) return;
+                await _subTaskRepository.DeleteSubTaskLogAsync(subTask.Id, ct);
 
-        await _subTaskRepository.DeleteSubTaskLogAsync(subTask.Id, ct);
+                var parent = Tasks.FirstOrDefault(t => t.Id == subTask.TaskId);
+                if (parent != null)
+                {
+                    parent.SubTasks.Remove(subTask);
+                    parent.TotalDaySeconds = parent.SubTasks.Sum(s => s.SecondsSpent);
+                }
+                CalculateTotalTime();
+                RecalculateWorkDayPlan();
+            });
 
-        var parent = Tasks.FirstOrDefault(t => t.Id == subTask.TaskId);
-        if (parent != null)
-        {
-            parent.SubTasks.Remove(subTask);
-            parent.TotalDaySeconds = parent.SubTasks.Sum(s => s.SecondsSpent);
-        }
-        CalculateTotalTime();
-        RecalculateWorkDayPlan();
+        await Task.CompletedTask;
     }
 
     private async Task SaveCurrentProgressAsync(SubTaskLog? activeSubTask = null)
@@ -833,7 +1153,11 @@ public class MainViewModel : INotifyPropertyChanged
 
     private void CalculateTotalTime()
     {
-        TotalTimeFormatted = _timeCalcService.CalculateTotalTime(Tasks);
+        // Считаем сумму секунд ОДИН раз и из неё формируем и текст, и значение для порогов сигналов.
+        // Так сигнал «Обед»/«Завершение» срабатывает ровно тогда, когда на экране «Всего за день»
+        // показывает 4:00:00 / 8:00:00.
+        _totalWorkSeconds = Tasks.Sum(t => t.TotalDaySeconds);
+        TotalTimeFormatted = TimeCalculationService.FormatTime(_totalWorkSeconds);
     }
 
     /* -------------- Методы для корректировки времени через попап -------------- */
@@ -956,6 +1280,9 @@ public class MainViewModel : INotifyPropertyChanged
     public async Task CloseConnection()
     {
         _globalTimer?.Stop();
+        _snoozeTimer?.Stop();
+        _mediaPlayer?.Stop();
+        _mediaPlayer?.Close();
         _cts.Cancel();
         await SaveCurrentProgressAsync();
     }

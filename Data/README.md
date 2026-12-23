@@ -18,3 +18,6 @@
 
 ### 4:
 > `dotnet ef migrations add AddTimeBalanceTotal`
+
+### 5:
+> `Add-Migration AddAppSettings`

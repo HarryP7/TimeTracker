@@ -27,27 +27,29 @@ public partial class App : Application
         AppHost = Host.CreateDefaultBuilder()
             .ConfigureServices((context, services) =>
             {
-                // Регистрируем DbContext в DI-контейнере
+                // Регистрируем DbContext в DI-контейнере (Singleton — т.к. WPF = одно "окно запроса")
                 services.AddDbContext<AppDbContext>(options =>
-                    options.UseSqlite(context.Configuration.GetConnectionString("DefaultConnection")));
+                    options.UseSqlite(context.Configuration.GetConnectionString("DefaultConnection")),
+                    contextLifetime: ServiceLifetime.Singleton,
+                    optionsLifetime: ServiceLifetime.Singleton);
+
+                // Регистрация репозиториев
+                services.AddSingleton<ITaskRepository, TaskRepository>();
+                services.AddSingleton<ISubTaskRepository, SubTaskRepository>();
+                services.AddSingleton<IGeneralInfoTimeDayRepository, GeneralInfoTimeDayRepository>();
+                services.AddSingleton<IAppSettingsRepository, AppSettingsRepository>();
+
+                // Регистрация сервисов
+                services.AddSingleton<IDayLogService, DayLogService>();
+                services.AddSingleton<TaskManagementService>();
+                services.AddSingleton<TimeCalculationService>();
 
                 // Регистрируем ViewModels и Windows
-                services.AddTransient<MainViewModel>();
-                // Регистрируем главное окно
+                services.AddSingleton<MainViewModel>();
                 services.AddSingleton<MainWindow>(sp => new MainWindow
                 {
                     DataContext = sp.GetRequiredService<MainViewModel>()
                 });
-
-                // Регистрация репозиториев
-                services.AddScoped<ITaskRepository, TaskRepository>();
-                services.AddScoped<ISubTaskRepository, SubTaskRepository>();
-                services.AddScoped<IGeneralInfoTimeDayRepository, GeneralInfoTimeDayRepository>();
-                
-                // Регистрация сервисов
-                services.AddScoped<IDayLogService, DayLogService>();
-                services.AddScoped<TaskManagementService>();
-                services.AddScoped<TimeCalculationService>();
             })
             .Build();
     }

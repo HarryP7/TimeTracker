@@ -17,6 +17,26 @@ namespace TimeTracker.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.30");
 
+            modelBuilder.Entity("TimeTracker.Models.AppSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("EndWorkSoundPath")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("end_work_sound_path");
+
+                    b.Property<string>("LunchSoundPath")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("lunch_sound_path");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("app_settings");
+                });
+
             modelBuilder.Entity("TimeTracker.Models.GeneralInfoTimeDay", b =>
                 {
                     b.Property<DateOnly>("Date")

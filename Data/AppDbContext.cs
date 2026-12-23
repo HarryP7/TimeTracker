@@ -9,6 +9,7 @@ public class AppDbContext : DbContext
     public DbSet<SubTaskLog> SubTaskLogs { get; set; }
     public DbSet<GeneralInfoTimeDay> GeneralInfoTimeDays { get; set; }
     public DbSet<TimeBalanceTotal> TimeBalanceTotals { get; set; }
+    public DbSet<AppSettings> AppSettings { get; set; }
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
